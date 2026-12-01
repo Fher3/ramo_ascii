@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>Ramo ASCII</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: pantalla completa en terminal oscura; el panel de código se abre al lado (escritorio) o abajo (celular). */
+:root {
+  --bg: #06050b;
+  --ink: #e9e4ee;
+  --dim: #8a8397;
+  --rose: #ff6b8b;
+  --panel: #0d0b14;
+  --line: #241f30;
+  --c-key: #ff7b9c;
+  --c-str: #9fe3a1;
+  --c-com: #6f6885;
+  --c-num: #f4c56a;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 13px; overflow: hidden; }
+
+.app { display: flex; height: 100%; }
+.view { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+
+.title, .msg, .credit, .hint { position: absolute; left: 0; right: 0; margin: 0; text-align: center; pointer-events: none; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); }
+.title { top: 16px; font-size: 12px; font-weight: 700; letter-spacing: .38em; color: var(--rose); text-wrap: balance; }
+.msg { bottom: 62px; font-size: clamp(12px, 1.5vw, 15px); line-height: 1.5; color: #ff9fb4; min-height: 2.8em; text-wrap: balance; }
+.msg::after { content: "▌"; margin-left: 2px; color: var(--rose); animation: blink 1s steps(1) infinite; }
+.credit { bottom: 38px; font-size: 11px; color: var(--dim); }
+.hint { bottom: 14px; font-size: 10.5px; color: #5d576d; }
+
+.bar { position: absolute; top: 12px; right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; z-index: 2; }
+button { font: inherit; font-size: 12px; color: var(--ink); background: rgba(13, 11, 20, .82); border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; cursor: pointer; }
+button:hover { border-color: var(--rose); color: #fff; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--rose); color: var(--rose); }
+
+.edit { position: absolute; top: 54px; right: max(12px, env(safe-area-inset-right, 0px)); width: min(340px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 10px; z-index: 3; }
+.edit label { display: grid; gap: 4px; font-size: 11px; color: var(--dim); }
+.edit input, .edit textarea { font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 7px 8px; width: 100%; resize: vertical; }
+.edit .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+.code { flex: 0 0 min(46%, 620px); display: flex; flex-direction: column; min-width: 0; background: var(--panel); border-left: 1px solid var(--line); }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.code-head b { color: var(--ink); font-weight: 700; }
+.code pre { flex: 1; margin: 0; overflow: auto; padding: 10px 0 24px; font-family: var(--mono); font-size: 12px; line-height: 1.55; tab-size: 2; white-space: pre; }
+.code .l { display: block; padding-right: 16px; }
+.code .l i { display: inline-block; width: 3.2em; padding-right: 1em; text-align: right; color: #4b455c; font-style: normal; user-select: none; }
+.code .k { color: var(--c-key); }
+.code .s { color: var(--c-str); }
+.code .c { color: var(--c-com); }
+.code .n { color: var(--c-num); }
+
+@keyframes blink { 50% { opacity: 0; } }
+@media (max-width: 760px) {
+  .app { flex-direction: column; }
+  .code { flex: 0 0 52%; border-left: 0; border-top: 1px solid var(--line); }
+  .title { top: 58px; }
+  .bar { left: max(12px, env(safe-area-inset-left, 0px)); justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .msg::after { animation: none; } }
+</style>
+
+<div class="app">
+  <section class="view" id="view">
+    <canvas id="cv" aria-label="Ramo de flores en ASCII que gira"></canvas>
+    <h1 class="title" id="title"></h1>
+    <p class="msg" id="msg" aria-live="polite"></p>
+    <p class="credit" id="credit"></p>
+    <p class="hint" id="hint"></p>
+    <div class="bar">
+      <button type="button" id="btn-edit" aria-pressed="false">✎ Personalizar</button>
+      <button type="button" id="btn-code" aria-pressed="false">&lt;/&gt; Ver código</button>
+    </div>
+    <form class="edit" id="edit" hidden>
+      <label for="f-para">Para quién es
+        <input id="f-para" type="text" maxlength="40" autocomplete="off">
+      </label>
+      <label for="f-de">De parte de
+        <input id="f-de" type="text" maxlength="40" autocomplete="off">
+      </label>
+      <label for="f-frases">Frases (una por línea)
+        <textarea id="f-frases" rows="7"></textarea>
+      </label>
+      <div class="row">
+        <button type="button" id="f-cancel">Cerrar</button>
+        <button type="submit">Aplicar</button>
+      </div>
+    </form>
+  </section>
+  <aside class="code" id="codepane" hidden>
+    <div class="code-head">
+      <span><b>ramo.js</b> · todo el código de esta página</span>
+      <button type="button" id="btn-copy">Copiar</button>
+    </div>
+    <pre id="codeview" tabindex="0"></pre>
+  </aside>
+</div>
+
+<script id="src-js">
+// ============================================================
+//  RAMO ASCII 3D
+//  Un ramo de flores hecho solo con caracteres. Cada pétalo,
+//  hoja y el papel son mallas 3D con luz y sombra que se
+//  convierten en letras. Gira, tiene estrellas, pétalos que
+//  caen y frases que se escriben solas.
+// ============================================================
+
+// 1) CONFIGURACIÓN: cambia estos textos y listo
+const CONFIG = {
+  para: "TI",
+  de: "TU NOMBRE",
+  velocidad: 0.4, // vueltas del ramo, en radianes por segundo
+  frases: [
+    "Contigo cualquier día se vuelve primavera.",
+    "Cada pétalo es una razón por la que me alegra que existas.",
+    "Este ramo no se marchita, solo gira esperando que lo mires.",
+    "Hecho con código, pero lo que siento no necesita programarse.",
+    "Gracias por ser mi lugar favorito en el mundo.",
+    "Si pudiera, te regalaría un jardín entero.",
+    "Hoy, mañana y todos los días: eres mi flor favorita."
+  ]
+};
+const q = new URLSearchParams(location.search);
+if (q.get("para")) CONFIG.para = q.get("para");
+if (q.get("de")) CONFIG.de = q.get("de");
+
+// 2) UTILIDADES
+const TAU = Math.PI * 2;
+const GOLDEN = 2.399963; // ángulo áureo: reparte las flores como las semillas de un girasol
+const RAMP = ":-=+*#%@"; // de menos a más "tinta"
+const FUENTE = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function mulberry(a) { // aleatorio con semilla: el ramo siempre sale igual
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry(23);
+
+function hsl(h, s, l) { // color HSL a [r, g, b] de 0 a 255
+  h = ((h % 360) + 360) % 360;
+  s = clamp(s, 0, 1); l = clamp(l, 0, 1);
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255;
+  };
+  return [f(0), f(8), f(4)];
+}
+
+// Vectores 3D mínimos
+const sum = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const esc3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+// 3) LA MALLA: una lista de triángulos con posición, normal, color y brillo
+const MALLA = { p: [], n: [], c: [], g: [], f: [], s: [] };
+let grupoActual = 1;
+const nuevoGrupo = () => grupoActual++; // cada pétalo/hoja es un grupo: sirve para dibujar sus bordes
+
+// flag 1 = solo se ve por la cara de adelante (papel); ref = hacia dónde mira la cara "buena"
+function tri(a, b, c, rgb, gid, flag, brillo, ref) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const l = Math.hypot(nx, ny, nz);
+  if (l < 1e-9) return;
+  nx /= l; ny /= l; nz /= l;
+  if (ref && nx * ref[0] + ny * ref[1] + nz * ref[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  MALLA.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  MALLA.n.push(nx, ny, nz);
+  MALLA.c.push(rgb[0], rgb[1], rgb[2]);
+  MALLA.g.push(gid);
+  MALLA.f.push(flag);
+  MALLA.s.push(brillo);
+}
+
+// Un marco local para colocar cada flor: su eje "arriba" (z) apunta hacia donde mira la flor
+function marco(o, n) {
+  let t = cruz([0, 1, 0], n);
+  t = Math.hypot(t[0], t[1], t[2]) < 0.05 ? [1, 0, 0] : norm(t);
+  const b = cruz(n, t);
+  const lineal = (v) => [
+    t[0] * v[0] + b[0] * v[1] + n[0] * v[2],
+    t[1] * v[0] + b[1] * v[1] + n[1] * v[2],
+    t[2] * v[0] + b[2] * v[1] + n[2] * v[2]
+  ];
+  return { p: (v) => sum(o, lineal(v)), l: lineal };
+}
+
+// Superficie: una cuadrícula (u, v) de 0 a 1 convertida en triángulos
+function superficie(fn, nu, nv, colFn, op) {
+  const g = [];
+  for (let j = 0; j <= nv; j++) {
+    const fila = [];
+    for (let i = 0; i <= nu; i++) {
+      let p = fn(i / nu, j / nv);
+      if (op.xf) p = op.xf.p(p);
+      fila.push(p);
+    }
+    g.push(fila);
+  }
+  for (let j = 0; j < nv; j++) {
+    for (let i = 0; i < nu; i++) {
+      const uc = (i + 0.5) / nu, vc = (j + 0.5) / nv;
+      const a = g[j][i], b = g[j][i + 1], c = g[j + 1][i + 1], d = g[j + 1][i];
+      const col = colFn(uc, vc);
+      let ref = typeof op.ref === "function" ? op.ref(uc, vc) : op.ref;
+      if (ref && op.xf) ref = op.xf.l(ref);
+      tri(a, b, c, col, op.gid, op.flag || 0, op.brillo || 0, ref);
+      tri(a, c, d, col, op.gid, op.flag || 0, op.brillo || 0, ref);
+    }
+  }
+}
+
+// Formas de pétalo: qué tan ancho es a lo largo de su largo (v de 0 a 1)
+const redondeo = (v, desde) => Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (v - desde) / (1 - desde)), 2.2)));
+const PERFIL = {
+  rosa: (v) => (0.32 + 0.68 * Math.sin(Math.PI / 2 * Math.min(1, v * 1.15))) * redondeo(v, 0.72),
+  tira: (v) => (0.55 + 0.45 * Math.min(1, v * 3)) * redondeo(v, 0.78),
+  punta: (v) => Math.pow(Math.sin(Math.PI * Math.pow(v, 0.75)), 0.9),
+  hoja: (v) => Math.pow(Math.sin(Math.PI * Math.pow(v, 0.72)), 0.85),
+  lazo: (v) => Math.pow(Math.sin(Math.PI * Math.pow(v, 0.8)), 0.6),
+  cinta: (v) => 0.78 + 0.22 * Math.sin(Math.PI * v)
+};
+
+// Un pétalo: parte del centro de la flor, se abre hacia afuera y se curva en la punta
+function petalo(xf, S, p) {
+  const nv = p.nv || 5, nu = p.nu || 4;
+  const cp = Math.cos(p.phi), sp = Math.sin(p.phi);
+  const nodos = [{ p: [p.r * S * cp, p.r * S * sp, p.z * S], a: p.a }];
+  const paso = (p.L * S) / nv;
+  for (let j = 1; j <= nv; j++) {
+    const prev = nodos[j - 1].p;
+    const am = p.a + p.curl * ((j - 0.5) / nv);
+    nodos.push({
+      p: [prev[0] + paso * Math.sin(am) * cp, prev[1] + paso * Math.sin(am) * sp, prev[2] + paso * Math.cos(am)],
+      a: p.a + p.curl * (j / nv)
+    });
+  }
+  const perfil = p.perfil || PERFIL.rosa;
+  superficie((u, v) => {
+    const nd = nodos[Math.round(v * nv)];
+    const uu = 2 * u - 1;
+    const ww = p.w * S * perfil(v);
+    const cu = p.cup * uu * uu * ww; // el pétalo se curva como una cucharita
+    const ca = Math.cos(nd.a), sa = Math.sin(nd.a);
+    return [
+      nd.p[0] - sp * uu * ww - ca * cp * cu,
+      nd.p[1] + cp * uu * ww - ca * sp * cu,
+      nd.p[2] + sa * cu
+    ];
+  }, nu, nv, p.col, { gid: nuevoGrupo(), brillo: p.brillo === undefined ? 0.25 : p.brillo, ref: [-cp * 0.5, -sp * 0.5, 0.85], xf });
+}
+
+// 3a) Tipos de flor
+function rosa(xf, S, h, s, l, roll) {
+  const anillos = [
+    { n: 3, r: 0.0, z: 0.02, L: 0.75, w: 0.42, a: 0.12, curl: 0.35, cup: 0.9, d: 0.55 },
+    { n: 5, r: 0.05, z: 0.0, L: 0.9, w: 0.55, a: 0.3, curl: 0.55, cup: 0.6, d: 0.7 },
+    { n: 6, r: 0.1, z: -0.04, L: 1.0, w: 0.66, a: 0.62, curl: 0.65, cup: 0.45, d: 0.85 },
+    { n: 7, r: 0.15, z: -0.1, L: 1.1, w: 0.76, a: 1.0, curl: 0.55, cup: 0.35, d: 1.0 }
+  ];
+  anillos.forEach((an, ai) => {
+    for (let k = 0; k < an.n; k++) {
+      const tono = 0.86 + 0.28 * rnd(); // cada pétalo con su propio tono, para que se distingan
+      petalo(xf, S, {
+        phi: roll + (k * TAU) / an.n + ai * 0.7, r: an.r, z: an.z, L: an.L, w: an.w,
+        a: an.a, curl: an.curl, cup: an.cup,
+        col: (u, v) => hsl(h + 8 * (v - 0.5), s, l * an.d * tono * (0.6 + 0.65 * v) + 0.12 * Math.pow(Math.abs(2 * u - 1), 3))
+      });
+    }
+  });
+}
+
+function tulipan(xf, S, h1, h2, roll) {
+  for (let anillo = 0; anillo < 2; anillo++) {
+    for (let k = 0; k < 3; k++) {
+      const tono = 0.88 + 0.24 * rnd();
+      petalo(xf, S, {
+        phi: roll + (k * TAU) / 3 + anillo * (TAU / 6), r: 0.16, z: 0, L: 1.25, w: 0.8,
+        a: 0.32, curl: -0.35, cup: 0.55, perfil: PERFIL.punta,
+        col: (u, v) => hsl(h2 + (h1 - h2) * v, 0.9, tono * (0.36 + 0.3 * v) + 0.1 * Math.pow(Math.abs(2 * u - 1), 3))
+      });
+    }
+  }
+}
+
+function margarita(xf, S, h) {
+  const g = nuevoGrupo();
+  superficie((u, v) => {
+    const r = v * 0.3 * S, a = u * TAU;
+    return [r * Math.cos(a), r * Math.sin(a), 0.16 * S * (1 - v * v)];
+  }, 14, 4, (u, v) => hsl(42 + 6 * v, 0.95, 0.5 - 0.12 * v), { gid: g, brillo: 0.3, ref: [0, 0, 1], xf });
+  for (let capa = 0; capa < 2; capa++) {
+    for (let k = 0; k < 12; k++) {
+      petalo(xf, S, {
+        phi: (k * TAU) / 12 + capa * (TAU / 24), r: 0.26, z: -0.03 * capa, L: 1.05, w: 0.17,
+        a: 1.28 - capa * 0.1, curl: -0.18, cup: 0.25, perfil: PERFIL.tira, nu: 2, nv: 3,
+        col: (u, v) => hsl(h, 0.35 + 0.4 * v, 0.9 - 0.2 * (1 - v) * (1 - v))
+      });
+    }
+  }
+}
+
+const ESTAMBRES = [];
+function lirio(xf, S, h, roll) {
+  for (let anillo = 0; anillo < 2; anillo++) {
+    for (let k = 0; k < 3; k++) {
+      const tono = 0.88 + 0.24 * rnd();
+      petalo(xf, S, {
+        phi: roll + (k * TAU) / 3 + anillo * (TAU / 6), r: 0.05, z: -0.04 * anillo, L: 1.2, w: 0.5,
+        a: 1.05 - anillo * 0.12, curl: 0.8, cup: 0.35, perfil: PERFIL.punta, nv: 5,
+        col: (u, v) => {
+          const mancha = Math.sin((2 * u - 1) * 14) * Math.sin(v * 22) > 0.72 && v < 0.6;
+          return hsl(h + 10 * v, 0.85, (mancha ? 0.28 : tono * (0.34 + 0.42 * v)) + 0.08 * Math.pow(Math.abs(2 * u - 1), 3));
+        }
+      });
+    }
+  }
+  for (let k = 0; k < 6; k++) { // estambres: puntitos naranjas
+    const a = k * (TAU / 6) + 0.3;
+    ESTAMBRES.push(xf.p([Math.cos(a) * 0.38 * S, Math.sin(a) * 0.38 * S, 0.62 * S]));
+  }
+}
+
+// 3b) Hojas y cintas: una lámina plegada por el centro, con venas
+function lamina(base, f, arriba, L, w, perfil, curva, pliegue, colFn, brillo) {
+  const lado = norm(cruz(f, arriba));
+  superficie((u, v) => {
+    const uu = 2 * u - 1, ww = w * perfil(v);
+    const ondas = 0.02 * Math.sin(v * 18 + uu * 3) * Math.abs(uu);
+    return [
+      base[0] + f[0] * L * v + arriba[0] * (curva * L * v * v - Math.abs(uu) * pliegue * ww + ondas) + lado[0] * uu * ww,
+      base[1] + f[1] * L * v + arriba[1] * (curva * L * v * v - Math.abs(uu) * pliegue * ww + ondas) + lado[1] * uu * ww,
+      base[2] + f[2] * L * v + arriba[2] * (curva * L * v * v - Math.abs(uu) * pliegue * ww + ondas) + lado[2] * uu * ww
+    ];
+  }, 6, 8, colFn, { gid: nuevoGrupo(), brillo, ref: arriba });
+}
+
+function hoja(base, phi, pitch, L, w, caida, h) {
+  const f = [Math.cos(pitch) * Math.cos(phi), Math.sin(pitch), Math.cos(pitch) * Math.sin(phi)];
+  const arriba = [-Math.sin(pitch) * Math.cos(phi), Math.cos(pitch), -Math.sin(pitch) * Math.sin(phi)];
+  lamina(base, f, arriba, L, w, PERFIL.hoja, -caida, 0.35, (u, v) => {
+    const uu = Math.abs(2 * u - 1);
+    const vena = Math.sin(v * 26 - uu * 7) > 0.75 ? 0.07 : 0;
+    const nervio = uu < 0.1 ? 0.12 : 0;
+    return hsl(h + 12 * v, 0.6, 0.3 + 0.1 * (1 - uu) + 0.08 * v + vena + nervio);
+  }, 0.3);
+}
+
+// 3c) Tallos: tubitos de 5 lados
+function tubo(a, b, r, h) {
+  const eje = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+  let p1 = cruz(eje, [0, 0, 1]);
+  p1 = Math.hypot(p1[0], p1[1], p1[2]) < 0.1 ? cruz(eje, [1, 0, 0]) : p1;
+  p1 = norm(p1);
+  const p2 = cruz(eje, p1);
+  const g = nuevoGrupo();
+  const lados = 5;
+  for (let k = 0; k < lados; k++) {
+    const a0 = (k * TAU) / lados, a1 = ((k + 1) * TAU) / lados;
+    const d0 = sum(esc3(p1, Math.cos(a0) * r), esc3(p2, Math.sin(a0) * r));
+    const d1 = sum(esc3(p1, Math.cos(a1) * r), esc3(p2, Math.sin(a1) * r));
+    const col = hsl(h, 0.55, 0.22 + 0.1 * Math.cos(a0));
+    tri(sum(a, d0), sum(a, d1), sum(b, d1), col, g, 1, 0.1, d0);
+    tri(sum(a, d0), sum(b, d1), sum(b, d0), col, g, 1, 0.1, d0);
+  }
+}
+
+// 3d) El papel en forma de cono (por fuera y por dentro), el listón y el moño
+const CONO = { punta: -2.05, tope: -0.02, radio: 1.06 };
+function radioCono(th, v) {
+  const pliegue = 0.05 * Math.sin(9 * th + 0.5); // pliegues del papel
+  return v <= 1 ? v * CONO.radio * (1 + pliegue * v) : CONO.radio * (1 + (v - 1) * 1.4) * (1 + pliegue);
+}
+function alturaCono(th, v) {
+  const borde = 0.05 * Math.sin(5 * th + 1) + 0.03 * Math.sin(11 * th);
+  return v <= 1
+    ? CONO.punta + (CONO.tope - CONO.punta) * v + borde * Math.pow(v, 8)
+    : CONO.tope + borde + (v - 1) * 0.35;
+}
+function puntoCono(u, v, extra) {
+  const th = u * TAU, r = radioCono(th, v) * (extra || 1);
+  return [Math.cos(th) * r, alturaCono(th, v), Math.sin(th) * r];
+}
+
+function construirPapel() {
+  const nu = 48, nv = 16;
+  const colorPapel = (u, v) => {
+    if (v > 0.985) return hsl(340, 0.15, 0.93);          // el dobladillo de arriba
+    const s = Math.sin(u * TAU * 4 + v * 7);             // rayas en diagonal
+    return s > 0.12 ? hsl(344, 0.62, 0.6) : hsl(38, 0.5, 0.86);
+  };
+  const f = (u, v) => puntoCono(u, v * 1.07);
+  const radial = (u) => [Math.cos(u * TAU), 0.25, Math.sin(u * TAU)];
+  superficie(f, nu, nv, (u, v) => colorPapel(u, v * 1.07), { gid: nuevoGrupo(), flag: 1, brillo: 0.12, ref: (u) => radial(u) });
+  superficie(f, nu, nv, (u, v) => hsl(36, 0.42, 0.66 - 0.2 * (1 - v)), { gid: nuevoGrupo(), flag: 1, brillo: 0.05, ref: (u) => esc3(radial(u), -1) });
+  // listón rojo alrededor
+  superficie((u, v) => puntoCono(u, 0.5 + v * 0.08, 1.02), nu, 2, () => hsl(352, 0.82, 0.42), { gid: nuevoGrupo(), flag: 1, brillo: 0.9, ref: (u) => radial(u) });
+}
+
+function construirMono() {
+  const y = CONO.punta + (CONO.tope - CONO.punta) * 0.54;
+  const P = [0, y, CONO.radio * 0.54 * 1.04];
+  const afuera = norm([0, 0.12, 1]);
+  const rojo = (u, v) => hsl(352, 0.85, 0.36 + 0.2 * Math.sin(Math.PI * v) * (1 - Math.abs(2 * u - 1)) + 0.06 * v);
+  // dos lazos y dos colas
+  lamina(P, norm([1, 0.5, 0.15]), afuera, 0.42, 0.18, PERFIL.lazo, 0.3, 0.3, rojo, 0.8);
+  lamina(P, norm([-1, 0.5, 0.15]), afuera, 0.42, 0.18, PERFIL.lazo, 0.3, 0.3, rojo, 0.8);
+  lamina(P, norm([0.28, -1, 0.12]), afuera, 0.6, 0.1, PERFIL.cinta, 0.1, 0.1, rojo, 0.8);
+  lamina(P, norm([-0.28, -1, 0.12]), afuera, 0.55, 0.1, PERFIL.cinta, 0.1, 0.1, rojo, 0.8);
+  // nudo
+  superficie((u, v) => {
+    const a = u * TAU, b = v * Math.PI;
+    return [P[0] + 0.05 * Math.sin(b) * Math.cos(a), P[1] + 0.05 * Math.cos(b), P[2] + 0.03 + 0.05 * Math.sin(b) * Math.sin(a)];
+  }, 8, 5, () => hsl(352, 0.85, 0.45), { gid: nuevoGrupo(), brillo: 0.9, ref: (u, v) => [Math.cos(u * TAU), 0, Math.sin(u * TAU)] });
+}
+
+// 3e) Armado del ramo
+const TIPOS = ["rosa", "rosa", "margarita", "rosa", "tulipan", "rosa", "lirio"];
+const ROSAS = [[350, 0.82, 0.58], [333, 0.78, 0.64], [10, 0.9, 0.58], [46, 0.95, 0.58], [290, 0.6, 0.68], [355, 0.9, 0.5], [24, 0.95, 0.64], [345, 0.2, 0.9]];
+const TULIPANES = [[350, 46], [20, 48], [330, 350], [275, 320]];
+const LIRIOS = [330, 20, 300];
+const SPRITES = [];
+
+function construirRamo() {
+  // papel, listón y moño
+  construirPapel();
+  construirMono();
+
+  // tallitos agrupados abajo
+  for (let k = 0; k < 6; k++) {
+    const a = k * (TAU / 6);
+    tubo([Math.cos(a) * 0.03, -1.9, Math.sin(a) * 0.03], [Math.cos(a) * 0.07, -2.5, Math.sin(a) * 0.07], 0.035, 115);
+  }
+
+  // hojas asomando por el borde y entre las flores
+  for (let k = 0; k < 14; k++) {
+    const phi = (k / 14) * TAU + rnd() * 0.3;
+    hoja([Math.cos(phi) * 0.8, -0.2, Math.sin(phi) * 0.8], phi, 0.35 + rnd() * 0.3, 0.62 + rnd() * 0.22, 0.17, 0.28, 118 + rnd() * 28);
+  }
+  for (let k = 0; k < 8; k++) {
+    const phi = (k / 8) * TAU + 0.4;
+    hoja([Math.cos(phi) * 0.6, 0.0, Math.sin(phi) * 0.6], phi, 0.95, 0.5 + rnd() * 0.15, 0.13, 0.15, 130 + rnd() * 15);
+  }
+
+  // las flores, en tres anillos sobre una cúpula: [ángulo desde arriba, vuelta, tamaño, tipo]
+  const DISEÑO = [
+    [0, 0, 0.5, "rosa"],
+    [38, 20, 0.45, "rosa"], [38, 92, 0.42, "margarita"], [38, 164, 0.45, "rosa"],
+    [38, 236, 0.42, "tulipan"], [38, 308, 0.45, "rosa"],
+    [72, 0, 0.4, "rosa"], [72, 60, 0.38, "lirio"], [72, 120, 0.4, "margarita"],
+    [72, 180, 0.4, "rosa"], [72, 240, 0.38, "tulipan"], [72, 300, 0.4, "rosa"]
+  ];
+  let iRosa = 0, iTul = 0, iLir = 0;
+  DISEÑO.forEach((fl, k) => {
+    const phi = (fl[0] * Math.PI) / 180, th = (fl[1] * Math.PI) / 180;
+    let n = [Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th)];
+    const DR = 0.95;
+    const o = [n[0] * DR, -0.12 + n[1] * 0.85 * DR, n[2] * DR];
+    n = norm([n[0], n[1] + 0.2, n[2]]);
+    const S = fl[2];
+    const xf = marco(o, n);
+    const roll = rnd() * TAU;
+    if (fl[3] === "rosa") { const c = ROSAS[iRosa++ % ROSAS.length]; rosa(xf, S, c[0], c[1], c[2], roll); }
+    else if (fl[3] === "tulipan") { const c = TULIPANES[iTul++ % TULIPANES.length]; tulipan(xf, S, c[0], c[1], roll); }
+    else if (fl[3] === "lirio") { lirio(xf, S, LIRIOS[iLir++ % LIRIOS.length], roll); }
+    else { margarita(xf, S * 0.95, k % 3 === 0 ? 340 : 50); }
+    tubo(o, [-n[0] * 0.15, -1.3, -n[2] * 0.15], 0.014, 125);
+  });
+
+  // hojas que se asoman en los huecos entre las flores
+  for (let k = 0; k < 9; k++) {
+    const th = (k / 9) * TAU + 0.35;
+    const phi = 0.95 + 0.25 * Math.sin(k * 2.1);
+    hoja([Math.sin(phi) * Math.cos(th) * 0.85, -0.12 + Math.cos(phi) * 0.8, Math.sin(phi) * Math.sin(th) * 0.85], th, Math.PI / 2 - phi + 0.1, 0.55, 0.16, 0.1, 125 + rnd() * 20);
+  }
+
+  // florecitas blancas sueltas (gypsophila)
+  for (let i = 0; i < 160; i++) {
+    const d = norm([rnd() * 2 - 1, rnd() * 0.95 + 0.05, rnd() * 2 - 1]);
+    const r = 1.02 + rnd() * 0.32;
+    SPRITES.push({ p: [d[0] * r, -0.1 + d[1] * r, d[2] * r], c: [235, 230, 245], ch: rnd() < 0.5 ? "*" : "o" });
+  }
+  ESTAMBRES.forEach((p) => SPRITES.push({ p, c: [255, 170, 40], ch: "o" }));
+}
+construirRamo();
+
+// Se pasa todo a arreglos tipados para dibujar rápido
+const NT = MALLA.g.length;
+const PX = new Float32Array(MALLA.p);
+const NN = new Float32Array(MALLA.n);
+const CC = new Float32Array(MALLA.c);
+const GG = new Uint16Array(MALLA.g);
+const FF = new Uint8Array(MALLA.f);
+const SS = new Float32Array(MALLA.s);
+
+// Medidas reales del ramo, para encuadrarlo siempre completo
+const FIT = (() => {
+  let minY = 1e9, maxY = -1e9, maxR = 0;
+  for (let i = 0; i < NT * 3; i++) {
+    const x = PX[3 * i], y = PX[3 * i + 1], z = PX[3 * i + 2];
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    maxR = Math.max(maxR, Math.hypot(x, z));
+  }
+  return { h: maxY - minY, cy: (minY + maxY) / 2, w: maxR * 2 };
+})();
+
+// 4) LIENZO Y DIBUJO
+const view = document.getElementById("view");
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+let W = 1, H = 1, dpr = 1, fs = 8, cw = 4.8, ch = 8, cols = 1, rows = 1;
+let zb, cl, cr, cg, cb, cs, gi;
+
+function medir() {
+  const r = view.getBoundingClientRect();
+  W = Math.max(1, r.width);
+  H = Math.max(1, r.height);
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.floor(W * dpr);
+  cv.height = Math.floor(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fs = clamp(Math.min(H / 92, W / 62), 6, 11); // letras chicas = más detalle
+  cw = fs * 0.6;
+  ch = fs;
+  cols = Math.ceil(W / cw) + 1;
+  rows = Math.ceil(H / ch) + 1;
+  const n = cols * rows;
+  zb = new Float32Array(n); cl = new Float32Array(n); cs = new Float32Array(n);
+  cr = new Uint8ClampedArray(n); cg = new Uint8ClampedArray(n); cb = new Uint8ClampedArray(n);
+  gi = new Uint16Array(n);
+  estrellas.forEach((s) => { s.px = s.x * W; s.py = s.y * H; });
+}
+
+const estrellas = Array.from({ length: 170 }, () => ({
+  x: Math.random(), y: Math.random(), r: Math.random() * 1.1 + 0.3,
+  f: Math.random() * TAU, v: 0.6 + Math.random() * 1.8, px: 0, py: 0
+}));
+const corazones = Array.from({ length: 14 }, () => ({
+  x: Math.random(), y: Math.random(), v: 0.012 + Math.random() * 0.02,
+  s: 8 + Math.random() * 8, f: Math.random() * TAU
+}));
+const petalosCaen = Array.from({ length: 22 }, () => ({
+  x: Math.random(), y: Math.random(), v: 0.03 + Math.random() * 0.04, s: 3 + Math.random() * 4,
+  f: Math.random() * TAU, g: 0.5 + Math.random() * 1.5, h: 335 + Math.random() * 30
+}));
+
+// Estado de la animación
+let angulo = 0;
+let sentido = 1;
+let pausa = false;
+let zoom = 1;
+let velocidad = CONFIG.velocidad;
+const TILT = 0.2; // inclinación: vemos el ramo un poco desde arriba
+
+// La luz está fija respecto a la cámara, por eso el brillo cambia mientras el ramo gira
+const LUZ = norm([-0.45, 0.6, 0.7]);
+const MEDIA = norm([LUZ[0], LUZ[1], LUZ[2] + 1]);
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
+
+const ax = new Float64Array(3), ay = new Float64Array(3), az = new Float64Array(3);
+
+function rasterizar(t, unit, cx0, cy0) {
+  zb.fill(-1e9);
+  gi.fill(0);
+  const tilt = TILT + 0.03 * Math.sin(t * 0.6);
+  const ca = Math.cos(angulo), sa = Math.sin(angulo), ct = Math.cos(tilt), st = Math.sin(tilt);
+  // rotación: primero alrededor de Y (el giro) y luego alrededor de X (la inclinación)
+  const m00 = ca, m02 = sa;
+  const m10 = sa * st, m11 = ct, m12 = -ca * st;
+  const m20 = -sa * ct, m21 = st, m22 = ca * ct;
+  const D = 6; // distancia de la cámara (perspectiva suave)
+
+  for (let i = 0; i < NT; i++) {
+    let nx = NN[3 * i], ny = NN[3 * i + 1], nz = NN[3 * i + 2];
+    let vx = m00 * nx + m02 * nz;
+    let vy = m10 * nx + m11 * ny + m12 * nz;
+    let vz = m20 * nx + m21 * ny + m22 * nz;
+    const frente = vz > 0;
+    if (!frente && (FF[i] & 1)) continue; // papel: no se dibuja por detrás
+    let atras = 1;
+    if (!frente) { vx = -vx; vy = -vy; vz = -vz; atras = 0.85; }
+
+    // vértices a pantalla (en unidades de celda)
+    let zmed = 0;
+    for (let k = 0; k < 3; k++) {
+      const x = PX[9 * i + 3 * k], y = PX[9 * i + 3 * k + 1], z = PX[9 * i + 3 * k + 2];
+      const X = m00 * x + m02 * z;
+      const Y = m10 * x + m11 * y + m12 * z;
+      const Z = m20 * x + m21 * y + m22 * z;
+      const e = D / (D - Z);
+      ax[k] = (cx0 + X * unit * e) / cw;
+      ay[k] = (cy0 - (Y - FIT.cy) * unit * e) / ch;
+      az[k] = Z;
+      zmed += Z;
+    }
+    zmed /= 3;
+
+    // luz: difusa + brillo + un borde claro por detrás
+    const dif = Math.max(0, vx * LUZ[0] + vy * LUZ[1] + vz * LUZ[2]);
+    const nh = Math.max(0, vx * MEDIA[0] + vy * MEDIA[1] + vz * MEDIA[2]);
+    const spec = Math.pow(nh, 24) * SS[i];
+    const borde = Math.pow(1 - vz, 3) * 0.35;
+    const lum = (0.32 + 0.5 * dif + borde * 0.3) * atras * (0.82 + 0.18 * clamp((zmed + 1.6) / 3.2, 0, 1));
+
+    const area = (ax[1] - ax[0]) * (ay[2] - ay[0]) - (ay[1] - ay[0]) * (ax[2] - ax[0]);
+    if (Math.abs(area) < 1e-5) continue;
+    const inv = 1 / area;
+    const x0 = Math.max(0, Math.floor(Math.min(ax[0], ax[1], ax[2])));
+    const x1 = Math.min(cols - 1, Math.ceil(Math.max(ax[0], ax[1], ax[2])));
+    const y0 = Math.max(0, Math.floor(Math.min(ay[0], ay[1], ay[2])));
+    const y1 = Math.min(rows - 1, Math.ceil(Math.max(ay[0], ay[1], ay[2])));
+    const gid = GG[i];
+    const r = CC[3 * i], g = CC[3 * i + 1], b = CC[3 * i + 2];
+
+    for (let y = y0; y <= y1; y++) {
+      const py = y + 0.5;
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5;
+        const w0 = ((ax[1] - px) * (ay[2] - py) - (ay[1] - py) * (ax[2] - px)) * inv;
+        const w1 = ((px - ax[0]) * (ay[2] - ay[0]) - (py - ay[0]) * (ax[2] - ax[0])) * inv;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+        const z = w0 * az[0] + w1 * az[1] + w2 * az[2];
+        const idx = y * cols + x;
+        if (z <= zb[idx]) continue;
+        zb[idx] = z; gi[idx] = gid; cl[idx] = lum; cs[idx] = spec;
+        cr[idx] = r; cg[idx] = g; cb[idx] = b;
+      }
+    }
+  }
+}
+
+function pintarCeldas() {
+  ctx.font = "bold " + fs + "px " + FUENTE;
+  ctx.textBaseline = "top";
+  for (let row = 1; row < rows - 1; row++) {
+    for (let col = 1; col < cols - 1; col++) {
+      const idx = row * cols + col;
+      const g0 = gi[idx];
+      if (!g0) continue;
+      const z0 = zb[idx];
+      let lum = cl[idx];
+      // contorno: si un vecino de otro pétalo queda más atrás, este borde se oscurece
+      if (
+        (gi[idx - 1] && gi[idx - 1] !== g0 && z0 > zb[idx - 1] + 0.025) ||
+        (gi[idx + 1] && gi[idx + 1] !== g0 && z0 > zb[idx + 1] + 0.025) ||
+        (gi[idx - cols] && gi[idx - cols] !== g0 && z0 > zb[idx - cols] + 0.025) ||
+        (gi[idx + cols] && gi[idx + cols] !== g0 && z0 > zb[idx + cols] + 0.025)
+      ) lum *= 0.45;
+      const sp = cs[idx];
+      const tono = clamp(Math.pow(clamp((lum - 0.1) / 0.78, 0, 1), 0.7) + sp * 0.4 + (BAYER[(row & 3) * 4 + (col & 3)] - 0.5) * 0.07, 0, 0.999);
+      const sh = 0.62 + 0.8 * clamp(lum, 0, 1);
+      ctx.fillStyle = "rgb(" + Math.min(255, cr[idx] * sh + sp * 220) + "," + Math.min(255, cg[idx] * sh + sp * 220) + "," + Math.min(255, cb[idx] * sh + sp * 220) + ")";
+      ctx.fillText(RAMP[Math.floor(tono * RAMP.length)], col * cw, row * ch);
+    }
+  }
+}
+
+function pintarSprites(t, unit, cx0, cy0) {
+  const tilt = TILT + 0.03 * Math.sin(t * 0.6);
+  const ca = Math.cos(angulo), sa = Math.sin(angulo), ct = Math.cos(tilt), st = Math.sin(tilt);
+  ctx.font = "bold " + fs + "px " + FUENTE;
+  for (const s of SPRITES) {
+    const x = s.p[0], y = s.p[1], z = s.p[2];
+    const X = ca * x + sa * z;
+    const Y = sa * st * x + ct * y - ca * st * z;
+    const Z = -sa * ct * x + st * y + ca * ct * z;
+    const e = 6 / (6 - Z);
+    const col = Math.floor((cx0 + X * unit * e) / cw);
+    const row = Math.floor((cy0 - (Y - FIT.cy) * unit * e) / ch);
+    if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+    if (Z < zb[row * cols + col] - 0.02) continue;
+    const luz = 0.55 + 0.45 * clamp((Z + 1.4) / 2.8, 0, 1);
+    ctx.fillStyle = "rgb(" + s.c[0] * luz + "," + s.c[1] * luz + "," + s.c[2] * luz + ")";
+    ctx.fillText(s.ch, col * cw, row * ch);
+  }
+}
+
+function dibujarFondo(t, dt, unit, cx0, cy0) {
+  ctx.fillStyle = "#06050b";
+  ctx.fillRect(0, 0, W, H);
+  // resplandor suave detrás del ramo
+  const gr = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, unit * 2.1);
+  gr.addColorStop(0, "rgba(255,90,130,0.13)");
+  gr.addColorStop(1, "rgba(255,90,130,0)");
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 0, W, H);
+  for (const s of estrellas) {
+    const brillo = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.v + s.f));
+    ctx.fillStyle = "rgba(255,255,255," + brillo.toFixed(2) + ")";
+    ctx.fillRect(s.px, s.py, s.r, s.r);
+  }
+  // pétalos que caen
+  for (const p of petalosCaen) {
+    p.y += p.v * dt;
+    if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+    ctx.save();
+    ctx.translate(p.x * W + Math.sin(t * 0.8 + p.f) * 22, p.y * H);
+    ctx.rotate(t * p.g + p.f);
+    ctx.fillStyle = "hsla(" + p.h + ",80%,65%,0.55)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.s, p.s * 0.55, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.textBaseline = "middle";
+  for (const c of corazones) {
+    c.y -= c.v * dt;
+    if (c.y < -0.05) { c.y = 1.05; c.x = Math.random(); }
+    ctx.font = c.s + "px sans-serif";
+    ctx.fillStyle = "rgba(255,90,120," + (0.35 + 0.35 * Math.sin(t * 2 + c.f)).toFixed(2) + ")";
+    ctx.fillText("♥", c.x * W + Math.sin(t + c.f) * 10, c.y * H);
+  }
+}
+
+function dibujarTodo(t, dt) {
+  const unit = Math.min((H * 0.72) / (FIT.h + 0.3), (W * 0.92) / (FIT.w + 0.1)) * zoom;
+  const cx0 = W / 2, cy0 = H * 0.5;
+  dibujarFondo(t, dt, unit, cx0, cy0);
+  rasterizar(t, unit, cx0, cy0);
+  pintarCeldas();
+  pintarSprites(t, unit, cx0, cy0);
+}
+
+// 5) FRASES QUE SE ESCRIBEN SOLAS
+const msgEl = document.getElementById("msg");
+const msg = { i: 0, t0: performance.now() };
+const LETRAS_POR_SEG = 32;
+
+function siguienteFrase() {
+  msg.i = (msg.i + 1) % CONFIG.frases.length;
+  msg.t0 = performance.now();
+}
+function actualizarFrase(ahora) {
+  const f = CONFIG.frases[msg.i] || "";
+  const seg = (ahora - msg.t0) / 1000;
+  const n = Math.min(f.length, Math.floor(seg * LETRAS_POR_SEG));
+  msgEl.textContent = f.slice(0, n);
+  if (n >= f.length && seg > f.length / LETRAS_POR_SEG + 4.5) siguienteFrase();
+}
+
+// 6) BUCLE PRINCIPAL
+let ultimo = performance.now();
+const reducir = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function cuadro(ahora) {
+  const dt = Math.min(0.05, (ahora - ultimo) / 1000);
+  ultimo = ahora;
+  if (!pausa) angulo += sentido * velocidad * (reducir ? 0.4 : 1) * dt;
+  dibujarTodo(ahora / 1000, dt);
+  actualizarFrase(ahora);
+  requestAnimationFrame(cuadro);
+}
+
+// 7) TEXTOS, CONTROLES Y PANEL DE CÓDIGO
+const $ = (id) => document.getElementById(id);
+function pintarTextos() {
+  $("title").textContent = "PARA " + CONFIG.para.toUpperCase();
+  $("credit").textContent = "Creado con mucho amor por " + CONFIG.de + " ♥";
+  document.title = "Ramo para " + CONFIG.para;
+}
+$("hint").textContent = window.matchMedia("(hover: none)").matches
+  ? "Arrastra para girar · toca para cambiar la frase"
+  : "Espacio: pausa · ←/→: velocidad · R: invertir · N: otra frase · +/−: zoom";
+
+window.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea")) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { pausa = !pausa; e.preventDefault(); }
+  else if (k === "arrowright") velocidad += 0.1;
+  else if (k === "arrowleft") velocidad = Math.max(0.05, velocidad - 0.1);
+  else if (k === "r") sentido = -sentido;
+  else if (k === "n") siguienteFrase();
+  else if (k === "+" || k === "=") zoom = Math.min(1.8, zoom + 0.1);
+  else if (k === "-") zoom = Math.max(0.6, zoom - 0.1);
+});
+
+let arrastre = null;
+cv.addEventListener("pointerdown", (e) => { arrastre = { x: e.clientX, mov: 0 }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", (e) => {
+  if (!arrastre) return;
+  const dx = e.clientX - arrastre.x;
+  arrastre.x = e.clientX;
+  arrastre.mov += Math.abs(dx);
+  angulo += dx * 0.01;
+});
+cv.addEventListener("pointerup", () => {
+  if (arrastre && arrastre.mov < 6) siguienteFrase();
+  arrastre = null;
+});
+
+// Panel "Personalizar"
+const form = $("edit");
+$("btn-edit").addEventListener("click", () => {
+  form.hidden = !form.hidden;
+  $("btn-edit").setAttribute("aria-pressed", String(!form.hidden));
+  $("f-para").value = CONFIG.para;
+  $("f-de").value = CONFIG.de;
+  $("f-frases").value = CONFIG.frases.join("\n");
+});
+$("f-cancel").addEventListener("click", () => { form.hidden = true; $("btn-edit").setAttribute("aria-pressed", "false"); });
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  CONFIG.para = $("f-para").value.trim() || "TI";
+  CONFIG.de = $("f-de").value.trim() || "TU NOMBRE";
+  const lineas = $("f-frases").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (lineas.length) CONFIG.frases = lineas;
+  msg.i = 0;
+  msg.t0 = performance.now();
+  pintarTextos();
+  form.hidden = true;
+  $("btn-edit").setAttribute("aria-pressed", "false");
+});
+
+// Panel "Ver código": muestra este mismo script, con números de línea
+function resaltar(linea) {
+  const e = linea.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(const|let|function|return|for|if|else|new|of|while|continue)\b|\b(\d+\.?\d*)\b/g;
+  return e.replace(re, (m, c, s, k, n) =>
+    c ? '<span class="c">' + m + "</span>" :
+    s ? '<span class="s">' + m + "</span>" :
+    k ? '<span class="k">' + m + "</span>" :
+    '<span class="n">' + m + "</span>");
+}
+const fuente = $("src-js").textContent.replace(/^\n/, "").replace(/\s+$/, "");
+$("codeview").innerHTML = fuente.split("\n")
+  .map((l, i) => '<span class="l"><i>' + (i + 1) + "</i>" + resaltar(l) + "</span>").join("");
+
+$("btn-code").addEventListener("click", () => {
+  const pane = $("codepane");
+  pane.hidden = !pane.hidden;
+  $("btn-code").setAttribute("aria-pressed", String(!pane.hidden));
+});
+$("btn-copy").addEventListener("click", () => {
+  const listo = () => { $("btn-copy").textContent = "¡Copiado!"; setTimeout(() => { $("btn-copy").textContent = "Copiar"; }, 1600); };
+  const alternativa = () => {
+    const rango = document.createRange();
+    rango.selectNodeContents($("codeview"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(rango);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(fuente).then(listo, alternativa);
+  } else {
+    alternativa();
+  }
+});
+
+// 8) ARRANQUE
+pintarTextos();
+new ResizeObserver(medir).observe(view);
+medir();
+requestAnimationFrame(cuadro);
+</script>
+
+</body></html>
