@@ -102,17 +102,10 @@ button[aria-pressed="true"] { border-color: var(--rose); color: var(--rose); }
 </div>
 
 <script id="src-js">
-// ============================================================
-//  RAMO ASCII 3D
-//  Un ramo de flores hecho solo con caracteres. Cada pétalo,
-//  hoja y el papel son mallas 3D con luz y sombra que se
-//  convierten en letras. Gira, tiene estrellas, pétalos que
-//  caen y frases que se escriben solas.
-// ============================================================
 const CONFIG = {
   para: "Monchis",
   de: "Fher",
-  velocidad: 0.4, // vueltas del ramo, en radianes por segundo
+  velocidad: 0.4,
   frases: [
     "Contigo cualquier día se vuelve primavera.",
     "Cada pétalo es una razón por la que me alegra que existas.",
@@ -126,15 +119,13 @@ const CONFIG = {
 const q = new URLSearchParams(location.search);
 if (q.get("para")) CONFIG.para = q.get("para");
 if (q.get("de")) CONFIG.de = q.get("de");
-
-// 2) UTILIDADES
 const TAU = Math.PI * 2;
-const GOLDEN = 2.399963; // ángulo áureo: reparte las flores como las semillas de un girasol
-const RAMP = ":-=+*#%@"; // de menos a más "tinta"
+const GOLDEN = 2.399963; 
+const RAMP = ":-=+*#%@"; 
 const FUENTE = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-function mulberry(a) { // aleatorio con semilla: el ramo siempre sale igual
+function mulberry(a) {
   return function () {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -144,7 +135,7 @@ function mulberry(a) { // aleatorio con semilla: el ramo siempre sale igual
 }
 const rnd = mulberry(23);
 
-function hsl(h, s, l) { // color HSL a [r, g, b] de 0 a 255
+function hsl(h, s, l) {
   h = ((h % 360) + 360) % 360;
   s = clamp(s, 0, 1); l = clamp(l, 0, 1);
   const a = s * Math.min(l, 1 - l);
@@ -154,19 +145,15 @@ function hsl(h, s, l) { // color HSL a [r, g, b] de 0 a 255
   };
   return [f(0), f(8), f(4)];
 }
-
-// Vectores 3D mínimos
 const sum = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const esc3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-// 3) LA MALLA: una lista de triángulos con posición, normal, color y brillo
 const MALLA = { p: [], n: [], c: [], g: [], f: [], s: [] };
 let grupoActual = 1;
-const nuevoGrupo = () => grupoActual++; // cada pétalo/hoja es un grupo: sirve para dibujar sus bordes
+const nuevoGrupo = () => grupoActual++; 
 
-// flag 1 = solo se ve por la cara de adelante (papel); ref = hacia dónde mira la cara "buena"
 function tri(a, b, c, rgb, gid, flag, brillo, ref) {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -183,7 +170,6 @@ function tri(a, b, c, rgb, gid, flag, brillo, ref) {
   MALLA.s.push(brillo);
 }
 
-// Un marco local para colocar cada flor: su eje "arriba" (z) apunta hacia donde mira la flor
 function marco(o, n) {
   let t = cruz([0, 1, 0], n);
   t = Math.hypot(t[0], t[1], t[2]) < 0.05 ? [1, 0, 0] : norm(t);
@@ -196,7 +182,6 @@ function marco(o, n) {
   return { p: (v) => sum(o, lineal(v)), l: lineal };
 }
 
-// Superficie: una cuadrícula (u, v) de 0 a 1 convertida en triángulos
 function superficie(fn, nu, nv, colFn, op) {
   const g = [];
   for (let j = 0; j <= nv; j++) {
@@ -220,8 +205,6 @@ function superficie(fn, nu, nv, colFn, op) {
     }
   }
 }
-
-// Formas de pétalo: qué tan ancho es a lo largo de su largo (v de 0 a 1)
 const redondeo = (v, desde) => Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (v - desde) / (1 - desde)), 2.2)));
 const PERFIL = {
   rosa: (v) => (0.32 + 0.68 * Math.sin(Math.PI / 2 * Math.min(1, v * 1.15))) * redondeo(v, 0.72),
@@ -232,7 +215,7 @@ const PERFIL = {
   cinta: (v) => 0.78 + 0.22 * Math.sin(Math.PI * v)
 };
 
-// Un pétalo: parte del centro de la flor, se abre hacia afuera y se curva en la punta
+
 function petalo(xf, S, p) {
   const nv = p.nv || 5, nu = p.nu || 4;
   const cp = Math.cos(p.phi), sp = Math.sin(p.phi);
@@ -251,7 +234,7 @@ function petalo(xf, S, p) {
     const nd = nodos[Math.round(v * nv)];
     const uu = 2 * u - 1;
     const ww = p.w * S * perfil(v);
-    const cu = p.cup * uu * uu * ww; // el pétalo se curva como una cucharita
+    const cu = p.cup * uu * uu * ww; 
     const ca = Math.cos(nd.a), sa = Math.sin(nd.a);
     return [
       nd.p[0] - sp * uu * ww - ca * cp * cu,
@@ -261,7 +244,6 @@ function petalo(xf, S, p) {
   }, nu, nv, p.col, { gid: nuevoGrupo(), brillo: p.brillo === undefined ? 0.25 : p.brillo, ref: [-cp * 0.5, -sp * 0.5, 0.85], xf });
 }
 
-// 3a) Tipos de flor
 function rosa(xf, S, h, s, l, roll) {
   const anillos = [
     { n: 3, r: 0.0, z: 0.02, L: 0.75, w: 0.42, a: 0.12, curl: 0.35, cup: 0.9, d: 0.55 },
@@ -271,7 +253,7 @@ function rosa(xf, S, h, s, l, roll) {
   ];
   anillos.forEach((an, ai) => {
     for (let k = 0; k < an.n; k++) {
-      const tono = 0.86 + 0.28 * rnd(); // cada pétalo con su propio tono, para que se distingan
+      const tono = 0.86 + 0.28 * rnd(); 
       petalo(xf, S, {
         phi: roll + (k * TAU) / an.n + ai * 0.7, r: an.r, z: an.z, L: an.L, w: an.w,
         a: an.a, curl: an.curl, cup: an.cup,
@@ -332,7 +314,6 @@ function lirio(xf, S, h, roll) {
   }
 }
 
-// 3b) Hojas y cintas: una lámina plegada por el centro, con venas
 function lamina(base, f, arriba, L, w, perfil, curva, pliegue, colFn, brillo) {
   const lado = norm(cruz(f, arriba));
   superficie((u, v) => {
@@ -357,7 +338,6 @@ function hoja(base, phi, pitch, L, w, caida, h) {
   }, 0.3);
 }
 
-// 3c) Tallos: tubitos de 5 lados
 function tubo(a, b, r, h) {
   const eje = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
   let p1 = cruz(eje, [0, 0, 1]);
@@ -376,10 +356,9 @@ function tubo(a, b, r, h) {
   }
 }
 
-// 3d) El papel en forma de cono (por fuera y por dentro), el listón y el moño
 const CONO = { punta: -2.05, tope: -0.02, radio: 1.06 };
 function radioCono(th, v) {
-  const pliegue = 0.05 * Math.sin(9 * th + 0.5); // pliegues del papel
+  const pliegue = 0.05 * Math.sin(9 * th + 0.5); 
   return v <= 1 ? v * CONO.radio * (1 + pliegue * v) : CONO.radio * (1 + (v - 1) * 1.4) * (1 + pliegue);
 }
 function alturaCono(th, v) {
@@ -396,8 +375,8 @@ function puntoCono(u, v, extra) {
 function construirPapel() {
   const nu = 48, nv = 16;
   const colorPapel = (u, v) => {
-    if (v > 0.985) return hsl(340, 0.15, 0.93);          // el dobladillo de arriba
-    const s = Math.sin(u * TAU * 4 + v * 7);             // rayas en diagonal
+    if (v > 0.985) return hsl(340, 0.15, 0.93);         
+    const s = Math.sin(u * TAU * 4 + v * 7);          
     return s > 0.12 ? hsl(344, 0.62, 0.6) : hsl(38, 0.5, 0.86);
   };
   const f = (u, v) => puntoCono(u, v * 1.07);
@@ -531,7 +510,7 @@ function medir() {
   cv.width = Math.floor(W * dpr);
   cv.height = Math.floor(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  fs = clamp(Math.min(H / 92, W / 62), 6, 11); // letras chicas = más detalle
+  fs = clamp(Math.min(H / 92, W / 62), 6, 11); 
   cw = fs * 0.6;
   ch = fs;
   cols = Math.ceil(W / cw) + 1;
@@ -798,29 +777,6 @@ cv.addEventListener("pointermove", (e) => {
 cv.addEventListener("pointerup", () => {
   if (arrastre && arrastre.mov < 6) siguienteFrase();
   arrastre = null;
-});
-
-// Panel "Personalizar"
-const form = $("edit");
-$("btn-edit").addEventListener("click", () => {
-  form.hidden = !form.hidden;
-  $("btn-edit").setAttribute("aria-pressed", String(!form.hidden));
-  $("f-para").value = CONFIG.para;
-  $("f-de").value = CONFIG.de;
-  $("f-frases").value = CONFIG.frases.join("\n");
-});
-$("f-cancel").addEventListener("click", () => { form.hidden = true; $("btn-edit").setAttribute("aria-pressed", "false"); });
-form.addEventListener("submit", (e) => {
-  e.preventDefault();
-  CONFIG.para = $("f-para").value.trim() || "TI";
-  CONFIG.de = $("f-de").value.trim() || "TU NOMBRE";
-  const lineas = $("f-frases").value.split("\n").map((s) => s.trim()).filter(Boolean);
-  if (lineas.length) CONFIG.frases = lineas;
-  msg.i = 0;
-  msg.t0 = performance.now();
-  pintarTextos();
-  form.hidden = true;
-  $("btn-edit").setAttribute("aria-pressed", "false");
 });
 
 // Panel "Ver código": muestra este mismo script, con números de línea
